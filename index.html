@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>План тренировок</title>
+    <style>
+        :root { --bg:#121212; --card:#1e1e1e; --text:#e0e0e0; --accent:#00aaff; --border:#333; --ok:#7ddc7b; --warn:#ffb347; --err:#ff7b7b; }
+        * { box-sizing:border-box; }
+        body { margin:0; min-height:100vh; display:flex; justify-content:center; align-items:center; padding:20px; color:var(--text); background:var(--bg); font:14px/1.5 'Segoe UI',sans-serif; overflow-x:hidden; }
+        canvas { position:fixed; inset:0; width:100%; height:100%; opacity:.1; pointer-events:none; }
+        .container { width:100%; max-width:600px; padding:20px; border-radius:12px; background:var(--card); box-shadow:0 10px 30px rgba(0,0,0,.45); position:relative; z-index:1; }
+        .day-navigation,.footer-buttons,.exercise-actions,.modal-buttons { display:flex; align-items:center; justify-content:center; gap:10px; }
+        .day-navigation { margin-bottom:16px; touch-action:pan-x; }
+        .day-nav-button,.edit-btn,.delete-btn { border:none; background:transparent; color:var(--text); cursor:pointer; }
+        .day-nav-button { font-size:26px; padding:8px 14px; border-radius:8px; }
+        .day-nav-button:hover,.close-btn:hover { color:var(--accent); }
+        .workout-day-title { min-width:150px; text-align:center; font-size:24px; color:var(--accent); }
+        .status-message { min-height:22px; margin-bottom:8px; text-align:center; font-size:13px; }
+        .success { color:var(--ok); } .warning { color:var(--warn); } .error { color:var(--err); }
+        .section-title { margin:18px 0 10px; padding-bottom:5px; border-bottom:2px solid var(--border); font-size:18px; }
+        .exercise-item { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; padding:10px; border-radius:8px; background:#2a2a2a; }
+        .exercise-details { flex:1; overflow-x:auto; white-space:nowrap; scrollbar-width:none; }
+        .exercise-details::-webkit-scrollbar { display:none; }
+        .name { font-weight:700; } .info { color:#ccc; font-size:13px; }
+        .checkbox-wrapper { position:relative; }
+        .checkbox-wrapper input { appearance:none; width:22px; height:22px; border:2px solid var(--accent); border-radius:6px; background:transparent; cursor:pointer; }
+        .checkbox-wrapper input:checked { background:var(--accent); }
+        .checkbox-wrapper input:checked::after { content:'✓'; position:absolute; inset:50% auto auto 50%; transform:translate(-50%,-50%); color:var(--card); font-weight:700; }
+        .edit-btn,.delete-btn { width:32px; height:32px; border-radius:50%; border:1px solid var(--accent); display:flex; align-items:center; justify-content:center; color:var(--accent); }
+        .edit-btn:hover,.save-btn:hover,.add-exercise-btn:hover,.modal-save-btn:hover { opacity:.9; }
+        .delete-btn { color:#ff4c4c; border-color:#ff4c4c; }
+        .footer-buttons { flex-wrap:wrap; margin-top:18px; }
+        .add-exercise-btn,.save-btn,.modal-save-btn,.modal-buttons button { border:none; border-radius:8px; cursor:pointer; padding:12px 18px; font-weight:700; }
+        .add-exercise-btn,.save-btn,.modal-save-btn { background:var(--accent); color:var(--card); }
+        .save-btn[disabled] { opacity:.6; cursor:wait; }
+        .modal { display:none; position:fixed; inset:0; z-index:10; padding-top:60px; background:rgba(0,0,0,.6); backdrop-filter:blur(5px); }
+        .modal-content { width:min(90%,420px); margin:5% auto; padding:20px; border:1px solid var(--border); border-radius:12px; background:var(--card); }
+        .modal-content p { text-align:center; }
+        .close-btn { float:right; font-size:28px; cursor:pointer; color:#aaa; }
+        .modal-inputs label { display:block; margin-top:12px; font-weight:700; }
+        .modal-inputs input { width:100%; margin-top:4px; padding:10px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--text); }
+        .confirm-btn { background:#ff4c4c; color:#fff; } .cancel-btn { background:var(--bg); color:var(--text); border:1px solid var(--border); }
+    </style>
+</head>
+<body>
+    <canvas id="background-canvas"></canvas>
+    <div class="container">
+        <div class="day-navigation">
+            <button id="prev-day-btn" class="day-nav-button">«</button>
+            <div id="current-day-display" class="workout-day-title"></div>
+            <button id="next-day-btn" class="day-nav-button">»</button>
+        </div>
+        <div id="save-status" class="status-message"></div>
+        <div id="workout-plan-container"></div>
+        <div class="footer-buttons">
+            <button id="add-exercise-btn" class="add-exercise-btn">+ Добавить упражнение</button>
+            <button id="save-log-btn" class="save-btn">Сохранить в Google Sheets</button>
+        </div>
+    </div>
+    <div id="edit-modal" class="modal">
+        <div class="modal-content">
+            <span id="close-edit-modal-btn" class="close-btn">&times;</span>
+            <h2 id="modal-title"></h2>
+            <div class="modal-inputs">
+                <label for="modal-name">Название упражнения:</label>
+                <input type="text" id="modal-name" placeholder="Например: Жим гантелей">
+                <label for="modal-sets">Подходы:</label>
+                <input type="number" id="modal-sets" placeholder="Например: 3">
+                <label for="modal-reps">Повторения:</label>
+                <input type="text" id="modal-reps" placeholder="Например: 10-12">
+                <label for="modal-weight">Вес (кг):</label>
+                <input type="number" id="modal-weight" step="0.5" placeholder="Например: 5">
+            </div>
+            <button id="modal-save-btn" class="modal-save-btn">Сохранить</button>
+        </div>
+    </div>
+    <div id="confirm-modal" class="modal">
+        <div class="modal-content">
+            <p>Вы уверены, что хотите удалить это упражнение?</p>
+            <div class="modal-buttons">
+                <button id="confirm-delete-btn" class="confirm-btn">Да</button>
+                <button id="cancel-delete-btn" class="cancel-btn">Нет</button>
+            </div>
+        </div>
+    </div>
+    <script>
+        const GOOGLE_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwPdxP72kTrPpZ_dMjdfFxrsReuB8KidxO-ttOprSekMZ7eHngcT1ESQkE0UCGs6NOP_Q/exec';
+        const STORAGE_KEYS = { workoutData: 'my-train-workout-data', logData: 'my-train-log-data' };
+        const TRACKED_DAYS = ['СРЕДА', 'ЧЕТВЕРГ', 'ПЯТНИЦА', 'СУББОТА', 'ВОСКРЕСЕНЬЕ'];
+        const defaultWorkoutData = {
+            'СРЕДА': { title: 'СРЕДА - Грудь + Трицепс', exercises: [
+                { name: 'Круговые вращения руками', category: 'Разминка', reps: '30 сек вперёд, 30 сек назад' },
+                { name: 'Отжимания с колен', category: 'Разминка', sets: 1, reps: 10 },
+                { name: 'Лёгкие махи гантелями (1 кг)', category: 'Разминка' },
+                { name: 'Жим гантелей лёжа на лавке', category: 'Основная тренировка', sets: 3, reps: 10, weight: 5 },
+                { name: 'Разводка гантелей лёжа', category: 'Основная тренировка', sets: 3, reps: 10, weight: 2.5 },
+                { name: 'Отжимания с узкой постановкой рук', category: 'Основная тренировка', sets: 3, reps: '10-15' },
+                { name: 'Жим гантелей сидя', category: 'Основная тренировка', sets: 3, reps: 10, weight: 6 },
+                { name: 'Потягивание рук вверх и за спину', category: 'Заминка' },
+                { name: 'Растяжка груди', category: 'Заминка' }
+            ]},
+            'ЧЕТВЕРГ': { title: 'ЧЕТВЕРГ - Спина + Бицепс', exercises: [
+                { name: 'Наклоны и вращения корпуса', category: 'Разминка' },
+                { name: 'Лёгкая вис на турнике', category: 'Разминка', reps: '20-30 сек' },
+                { name: 'Подтягивания на турнике', category: 'Основная тренировка', sets: 4, reps: 'до отказа' },
+                { name: 'Тяга гантелей в наклоне', category: 'Основная тренировка', sets: 3, reps: 10, weight: 5 },
+                { name: 'Подъём гантелей на бицепс стоя', category: 'Основная тренировка', sets: 3, reps: 12, weight: 5 },
+                { name: 'Молотковые сгибания', category: 'Основная тренировка', sets: 3, reps: 10, weight: 5 },
+                { name: 'Растяжка бицепсов', category: 'Заминка' },
+                { name: 'Растяжка широчайших', category: 'Заминка' }
+            ]},
+            'ПЯТНИЦА': { title: 'ПЯТНИЦА - Ноги + Ягодицы', exercises: [
+                { name: 'Приседания с собственным весом', category: 'Разминка', reps: 15 },
+                { name: 'Выпады на месте', category: 'Разминка', reps: 'по 5 на каждую ногу' },
+                { name: 'Приседания с гантелями', category: 'Основная тренировка', sets: 3, reps: '10-15', weight: 5 },
+                { name: 'Выпады с гантелями', category: 'Основная тренировка', sets: 3, reps: '10-12 на каждую ногу', weight: 5 },
+                { name: 'Мост ягодичный с гантелью на тазу', category: 'Основная тренировка', sets: 3, reps: 15, weight: 5 },
+                { name: 'Подъёмы на носки стоя (икры)', category: 'Основная тренировка', sets: 3, reps: 20, weight: 5 },
+                { name: 'Растяжка квадрицепсов стоя', category: 'Заминка' },
+                { name: 'Растяжка бёдер сидя', category: 'Заминка' }
+            ]},
+            'СУББОТА': { title: 'СУББОТА - Пресс + Стабилизация', exercises: [
+                { name: 'Планка', category: 'Разминка', reps: '30 сек' },
+                { name: 'Лёгкие скручивания', category: 'Разминка', reps: 15 },
+                { name: '8-minutes ABS Workout', category: 'Основная тренировка' },
+                { name: 'Планка', category: 'Основная тренировка', sets: 3, reps: '40-60 сек' },
+                { name: 'Велосипед лёжа', category: 'Основная тренировка', sets: 3, reps: 20 },
+                { name: 'Боковая планка', category: 'Основная тренировка', reps: 'по 30-40 сек на каждую сторону' },
+                { name: 'Растяжка пресса', category: 'Заминка' },
+                { name: 'Глубокий вдох-выдох лёжа на спине', category: 'Заминка' }
+            ]},
+            'ВОСКРЕСЕНЬЕ': { title: 'ВОСКРЕСЕНЬЕ - Полная растяжка', exercises: [
+                { name: 'Круговые движения суставов', category: 'Разминка', reps: 'голеностоп, колени, плечи' },
+                { name: 'Шея', category: 'Растяжка', reps: 'наклоны в стороны, вперёд-назад (по 20 сек)' },
+                { name: 'Плечи и грудь', category: 'Растяжка', reps: 'в дверном проёме (30 сек)' },
+                { name: 'Спина', category: 'Растяжка', reps: 'поза ребёнка и кошка-корова (по 30 сек)' },
+                { name: 'Бёдра', category: 'Растяжка', reps: 'выпад с опорой на пол (по 30 сек на ногу)' },
+                { name: 'Ягодицы', category: 'Растяжка', reps: 'поза голубя (по 30 сек)' },
+                { name: 'Икры', category: 'Растяжка', reps: 'упор в стену, пятка назад (по 30 сек)' },
+                { name: 'Глубокое дыхание лёжа на спине', category: 'Заминка', reps: '2 мин' }
+            ]}
+        };
+        const dayColors = { 'ПОНЕДЕЛЬНИК': '#00aaff', 'ВТОРНИК': '#00ddb0', 'СРЕДА': '#ffdd00', 'ЧЕТВЕРГ': '#ff8c00', 'ПЯТНИЦА': '#ff4c4c', 'СУББОТА': '#82cd47', 'ВОСКРЕСЕНЬЕ': '#8a2be2' };
+        const dayNames = ['ВОСКРЕСЕНЬЕ', 'ПОНЕДЕЛЬНИК', 'ВТОРНИК', 'СРЕДА', 'ЧЕТВЕРГ', 'ПЯТНИЦА', 'СУББОТА'];
+        const root = document.documentElement;
+        const dayNavigation = document.querySelector('.day-navigation');
+        const currentDayDisplay = document.getElementById('current-day-display');
+        const workoutPlanContainer = document.getElementById('workout-plan-container');
+        const prevDayBtn = document.getElementById('prev-day-btn');
+        const nextDayBtn = document.getElementById('next-day-btn');
+        const saveLogBtn = document.getElementById('save-log-btn');
+        const addExerciseBtn = document.getElementById('add-exercise-btn');
+        const saveStatus = document.getElementById('save-status');
+        const editModal = document.getElementById('edit-modal');
+        const modalTitle = document.getElementById('modal-title');
+        const modalNameInput = document.getElementById('modal-name');
+        const modalSetsInput = document.getElementById('modal-sets');
+        const modalRepsInput = document.getElementById('modal-reps');
+        const modalWeightInput = document.getElementById('modal-weight');
+        const modalSaveBtn = document.getElementById('modal-save-btn');
+        const modalCloseBtn = document.getElementById('close-edit-modal-btn');
+        const confirmModal = document.getElementById('confirm-modal');
+        const confirmDeleteBtn = document.getElementById('confirm-delete-btn');
+        const cancelDeleteBtn = document.getElementById('cancel-delete-btn');
+        let currentDayIndex = new Date().getDay();
+        let workoutData = loadWorkoutData();
+        let logData = loadLogData();
+        let isEditing = false;
+        let editingIndex = -1;
+        let exerciseToDeleteIndex = -1;
+        function cloneDefaultWorkoutData() { return JSON.parse(JSON.stringify(defaultWorkoutData)); }
+        function loadWorkoutData() { try { const saved = localStorage.getItem(STORAGE_KEYS.workoutData); return saved ? JSON.parse(saved) : cloneDefaultWorkoutData(); } catch { return cloneDefaultWorkoutData(); } }
+        function loadLogData() { try { const saved = localStorage.getItem(STORAGE_KEYS.logData); return saved ? JSON.parse(saved) : {}; } catch { return {}; } }
+        function persistAppState() { localStorage.setItem(STORAGE_KEYS.workoutData, JSON.stringify(workoutData)); localStorage.setItem(STORAGE_KEYS.logData, JSON.stringify(logData)); }
+        function setStatus(message, type = '') { saveStatus.textContent = message; saveStatus.className = `status-message ${type}`.trim(); }
+        function getCurrentDayName() { return dayNames[currentDayIndex]; }
+        function getTodayDateString() { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; }
+        function getExerciseState(dayName, exercise, index) { return { ...exercise, ...(logData[dayName]?.[index] || {}) }; }
+        function renderWorkoutPlan() {
+            const dayName = getCurrentDayName();
+            const plan = workoutData[dayName];
+            root.style.setProperty('--accent', dayColors[dayName] || dayColors['ПОНЕДЕЛЬНИК']);
+            if (!plan) {
+                currentDayDisplay.textContent = `${dayName} - Отдых`;
+                workoutPlanContainer.innerHTML = '<p style="text-align:center;color:#777;">На этот день нет плана тренировки.</p>';
+                return;
+            }
+            currentDayDisplay.textContent = plan.title;
+            workoutPlanContainer.innerHTML = '';
+            let currentCategory = '';
+            plan.exercises.forEach((exercise, index) => {
+                const state = getExerciseState(dayName, exercise, index);
+                if (exercise.category !== currentCategory) {
+                    currentCategory = exercise.category;
+                    const title = document.createElement('h3');
+                    title.className = 'section-title';
+                    title.textContent = currentCategory;
+                    workoutPlanContainer.appendChild(title);
+                }
+                const item = document.createElement('div');
+                item.className = 'exercise-item';
+                const checkboxWrap = document.createElement('div');
+                checkboxWrap.className = 'checkbox-wrapper';
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.checked = Boolean(state.completed);
+                checkbox.addEventListener('change', (event) => {
+                    logData[dayName] ??= {};
+                    logData[dayName][index] = { ...state, completed: event.target.checked };
+                    persistAppState();
+                });
+                checkboxWrap.appendChild(checkbox);
+                item.appendChild(checkboxWrap);
+                const details = document.createElement('div');
+                details.className = 'exercise-details';
+                const name = document.createElement('div');
+                name.className = 'name';
+                name.textContent = state.name;
+                const info = document.createElement('div');
+                info.className = 'info';
+                const parts = [];
+                if (state.sets !== undefined && state.sets !== '') parts.push(`${state.sets} подход.`);
+                if (state.reps !== undefined && state.reps !== '') parts.push(`${state.reps} повтор.`);
+                if (state.weight !== undefined && state.weight !== '') parts.push(`${state.weight} кг`);
+                info.textContent = parts.join(' ');
+                details.append(name, info);
+                item.appendChild(details);
+                const actions = document.createElement('div');
+                actions.className = 'exercise-actions';
+                const editButton = document.createElement('button');
+                editButton.className = 'edit-btn';
+                editButton.textContent = '✏';
+                editButton.addEventListener('click', () => showEditModal(index, dayName));
+                actions.appendChild(editButton);
+                if (exercise.isCustom) {
+                    const deleteButton = document.createElement('button');
+                    deleteButton.className = 'delete-btn';
+                    deleteButton.textContent = '🗑';
+                    deleteButton.addEventListener('click', () => showConfirmModal(index));
+                    actions.appendChild(deleteButton);
+                }
+                item.appendChild(actions);
+                workoutPlanContainer.appendChild(item);
+            });
+        }
+        function showEditModal(exerciseIndex, dayName) {
+            isEditing = exerciseIndex !== undefined;
+            editingIndex = exerciseIndex;
+            modalNameInput.style.display = isEditing ? 'none' : 'block';
+            if (isEditing) {
+                const exercise = getExerciseState(dayName, workoutData[dayName].exercises[exerciseIndex], exerciseIndex);
+                modalTitle.textContent = exercise.name;
+                modalNameInput.value = exercise.name || '';
+                modalSetsInput.value = exercise.sets ?? '';
+                modalRepsInput.value = exercise.reps ?? '';
+                modalWeightInput.value = exercise.weight ?? '';
+            } else {
+                modalTitle.textContent = 'Добавить упражнение';
+                modalNameInput.value = '';
+                modalSetsInput.value = '';
+                modalRepsInput.value = '';
+                modalWeightInput.value = '';
+            }
+            editModal.style.display = 'block';
+        }
+        function showConfirmModal(index) { exerciseToDeleteIndex = index; confirmModal.style.display = 'block'; }
+        function deleteExercise(exerciseIndex) {
+            const dayName = getCurrentDayName();
+            const plan = workoutData[dayName];
+            if (!plan) return;
+            plan.exercises.splice(exerciseIndex, 1);
+            if (logData[dayName]) {
+                const reindexed = {};
+                Object.keys(logData[dayName]).map(Number).sort((a, b) => a - b).forEach((key) => {
+                    if (key < exerciseIndex) reindexed[key] = logData[dayName][key];
+                    if (key > exerciseIndex) reindexed[key - 1] = logData[dayName][key];
+                });
+                logData[dayName] = reindexed;
+            }
+            persistAppState();
+            renderWorkoutPlan();
+        }
+        function saveEditedExercise() {
+            const dayName = getCurrentDayName();
+            const plan = workoutData[dayName];
+            if (!plan) return;
+            logData[dayName] ??= {};
+            const name = (modalNameInput.value || modalTitle.textContent).trim();
+            const sets = modalSetsInput.value ? parseInt(modalSetsInput.value, 10) : undefined;
+            const reps = modalRepsInput.value.trim() || undefined;
+            const weight = modalWeightInput.value ? parseFloat(modalWeightInput.value) : undefined;
+            if (!name) { setStatus('Введите название упражнения.', 'warning'); return; }
+            if (isEditing) {
+                const original = plan.exercises[editingIndex];
+                const saved = logData[dayName][editingIndex] || {};
+                plan.exercises[editingIndex] = { ...original, name, sets, reps, weight };
+                logData[dayName][editingIndex] = { ...original, ...saved, name, sets, reps, weight };
+            } else {
+                const newExercise = { name, category: 'Пользовательские', sets, reps, weight, isCustom: true };
+                plan.exercises.push(newExercise);
+                logData[dayName][plan.exercises.length - 1] = { ...newExercise, completed: false };
+            }
+            persistAppState();
+            editModal.style.display = 'none';
+            setStatus('Изменения сохранены в браузере.', 'success');
+            renderWorkoutPlan();
+        }
+        function buildPayloadForCurrentDay() {
+            const dayName = getCurrentDayName();
+            const plan = workoutData[dayName];
+            if (!plan || !TRACKED_DAYS.includes(dayName)) return null;
+            const date = getTodayDateString();
+            return {
+                sheetName: dayName,
+                date,
+                rows: plan.exercises
+                    .map((exercise, index) => getExerciseState(dayName, exercise, index))
+                    .filter((state) => Boolean(state.completed))
+                    .map((state) => ({ date, name: state.name || '', sets: state.sets ?? '', reps: state.reps ?? '', weight: state.weight ?? '' }))
+            };
+        }
+        async function saveWorkoutLogToGoogleSheets() {
+            const payload = buildPayloadForCurrentDay();
+            if (!payload) { setStatus('Для этого дня лист в таблице не предусмотрен.', 'warning'); return; }
+            if (!payload.rows.length) { setStatus('Нет отмеченных упражнений для сохранения.', 'warning'); return; }
+            if (!GOOGLE_APPS_SCRIPT_URL || GOOGLE_APPS_SCRIPT_URL.includes('PASTE_YOUR')) {
+                setStatus('Сначала вставьте URL опубликованного Google Apps Script в index.html.', 'warning');
+                return;
+            }
+            saveLogBtn.disabled = true;
+            setStatus('Отправляю данные в Google Sheets...');
+            try {
+                await fetch(GOOGLE_APPS_SCRIPT_URL, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify(payload)
+                });
+                setStatus(`Данные за ${payload.sheetName.toLowerCase()} отправлены в Google Sheets.`, 'success');
+            } catch (error) {
+                console.error(error);
+                setStatus('Не удалось отправить данные в Google Sheets.', 'error');
+            } finally {
+                saveLogBtn.disabled = false;
+            }
+        }
+        prevDayBtn.addEventListener('click', () => { currentDayIndex = (currentDayIndex - 1 + 7) % 7; setStatus(''); renderWorkoutPlan(); });
+        nextDayBtn.addEventListener('click', () => { currentDayIndex = (currentDayIndex + 1) % 7; setStatus(''); renderWorkoutPlan(); });
+        addExerciseBtn.addEventListener('click', () => showEditModal());
+        saveLogBtn.addEventListener('click', saveWorkoutLogToGoogleSheets);
+        modalSaveBtn.addEventListener('click', saveEditedExercise);
+        modalCloseBtn.addEventListener('click', () => { editModal.style.display = 'none'; });
+        window.addEventListener('click', (event) => {
+            if (event.target === editModal) editModal.style.display = 'none';
+            if (event.target === confirmModal) confirmModal.style.display = 'none';
+        });
+        confirmDeleteBtn.addEventListener('click', () => {
+            deleteExercise(exerciseToDeleteIndex);
+            confirmModal.style.display = 'none';
+            setStatus('Упражнение удалено и сохранено в браузере.', 'success');
+        });
+        cancelDeleteBtn.addEventListener('click', () => { confirmModal.style.display = 'none'; });
+        let touchstartX = 0;
+        let touchendX = 0;
+        dayNavigation.addEventListener('touchstart', (event) => { touchstartX = event.changedTouches[0].screenX; }, false);
+        dayNavigation.addEventListener('touchend', (event) => { touchendX = event.changedTouches[0].screenX; if (touchendX < touchstartX - 50) nextDayBtn.click(); if (touchendX > touchstartX + 50) prevDayBtn.click(); }, false);
+        document.addEventListener('DOMContentLoaded', () => {
+            renderWorkoutPlan();
+            const canvas = document.getElementById('background-canvas');
+            const ctx = canvas.getContext('2d');
+            let width = 0;
+            let height = 0;
+            const particles = [];
+            const resize = () => { width = canvas.width = window.innerWidth; height = canvas.height = window.innerHeight; };
+            const hexToHsl = (hex) => {
+                const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255;
+                const max = Math.max(r, g, b), min = Math.min(r, g, b);
+                let h = 0, s = 0, l = (max + min) / 2;
+                if (max !== min) {
+                    const d = max - min;
+                    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+                    h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+                    h /= 6;
+                }
+                return [h * 360, s * 100, l * 100];
+            };
+            const createParticle = () => {
+                const [h, s, l] = hexToHsl(dayColors[getCurrentDayName()] || '#00aaff');
+                particles.push({ x: Math.random() * width, y: Math.random() * height, size: Math.random() * 2 + 1, speedX: (Math.random() - 0.5) * 0.5, speedY: (Math.random() - 0.5) * 0.5, color: `hsl(${h}, ${Math.min(Math.max(s + (Math.random() - 0.5) * 20, 40), 90)}%, ${Math.min(Math.max(l + (Math.random() - 0.5) * 20, 30), 70)}%)` });
+            };
+            const animate = () => {
+                ctx.clearRect(0, 0, width, height);
+                ctx.globalAlpha = 0.15;
+                for (let i = 0; i < particles.length; i += 1) {
+                    const p = particles[i];
+                    ctx.fillStyle = p.color;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                    ctx.fill();
+                    p.x += p.speedX;
+                    p.y += p.speedY;
+                    if (p.x < 0 || p.x > width || p.y < 0 || p.y > height) { particles.splice(i, 1); i -= 1; createParticle(); }
+                }
+                while (particles.length < 50) createParticle();
+                requestAnimationFrame(animate);
+            };
+            window.addEventListener('resize', resize);
+            resize();
+            animate();
+        });
+    </script>
+</body>
+</html>
